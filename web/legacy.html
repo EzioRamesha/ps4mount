@@ -72,7 +72,7 @@ pre{white-space:pre-wrap;font-size:12px;background:#0b0d11;padding:12px;border-r
     <h3>Adding games</h3>
     <label>Folders to search for pkgs (one per line, relative to each drive)
       <textarea id="s-paths" spellcheck="false"></textarea>
-      <span class="hint">/ is the root of the drive. Games are moved into the ps4 folder, so it cannot be used here.</span>
+      <span class="hint">/ is the root of the drive. The ps4 folder is always searched, so it does not need to be listed.</span>
     </label>
     <label><input type="checkbox" id="s-batch"> Add new games in groups</label>
     <label>Games per group <input type="number" id="s-size" inputmode="numeric" pattern="[0-9]*" min="1" max="50" style="width:6em"></label>
@@ -88,7 +88,6 @@ pre{white-space:pre-wrap;font-size:12px;background:#0b0d11;padding:12px;border-r
     </label>
     <button class="danger" id="s-restore">Move all games back</button>
     <button id="s-pick">Restore selected games</button>
-    <button id="s-forget">Pick up moved-back pkgs again</button>
   </div>
   <button id="s-cancel">Back</button><button class="primary" id="s-save">Save</button>
 </div>
@@ -116,7 +115,7 @@ pre{white-space:pre-wrap;font-size:12px;background:#0b0d11;padding:12px;border-r
 
 <div class="view" id="v-dlc">
   <h2>Add-ons of <span id="d-name"></span></h2>
-  <p class="note">A game can use at most <span id="d-limit">29</span> add-ons. Changing them adds the game again.</p>
+  <p class="note">A game can use at most <span id="d-limit">29</span> add-ons with content; unlock-only add-ons do not count. Changing them adds the game again.</p>
   <table>
     <thead><tr><th class="c"><input type="checkbox" id="d-all"></th><th>Add-on</th><th>Type</th></tr></thead>
     <tbody id="d-rows"></tbody>
@@ -193,7 +192,7 @@ function render() {
     else if (g.state === 'ready') act = '<button class="danger" data-a="unmount" data-t="' + g.title_id + '">Remove from library</button>';
     else if (g.state === 'running') act = '<button disabled>Close the game to remove it</button>';
     if (g.state !== 'internal' && g.state !== 'duplicate') {
-      if (g.updates > 1) act += '<button data-a="updates" data-t="' + g.title_id + '"' + (g.state === 'running' ? ' disabled' : '') + '>Updates</button>';
+      if ((g.updates && g.updates.length ? g.updates.length : g.updates) > 1) act += '<button data-a="updates" data-t="' + g.title_id + '"' + (g.state === 'running' ? ' disabled' : '') + '>Updates</button>';
       if (g.dlc_total > 0) act += '<button data-a="dlcs" data-t="' + g.title_id + '"' + (g.state === 'running' ? ' disabled' : '') + '>Add-ons</button>';
     }
     if (g.state !== 'internal') act += '<button data-a="restore" data-t="' + g.title_id + '">Move pkgs back</button>';
@@ -241,8 +240,8 @@ $('grid').onclick = function (e) {
   if (a === 'dlcs') { openDlcs(tid); return; }
   if (a === 'unmount' && !confirm('Remove ' + tid + ' from the library? The pkg stays on the USB drive.')) return;
   if (a === 'restore' && !confirm('Move the pkgs of ' + tid + ' (game, update and all its add-ons) back to where they came from, ' +
-      'with their original names?\n\nThe open game is closed first. The game leaves the library and PS4Mount stops picking ' +
-      'these pkgs up. No pkg is deleted.')) return;
+      'with their original names?\n\nThe open game is closed first. The game is added again from that ' +
+      'folder on the next scan. No pkg is deleted.')) return;
   busy[tid] = 1;
   render();
   api('/api/' + a + '?title_id=' + tid, 'POST', null, function (err, j) {
@@ -343,12 +342,8 @@ $('s-restore').onclick = function () {
   if (!size) return;
   if (!confirm('WARNING: this moves the pkgs of ALL ' + games.length + ' games (game, update and all add-ons) back to where ' +
       'they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave ' +
-      'the library, ' + size + ' at a time, and PS4Mount stops picking these pkgs up. No pkg is deleted.\n\nContinue?')) return;
+      'the library, ' + size + ' at a time, and are added again from those folders on the next scan. No pkg is deleted.\n\nContinue?')) return;
   startRestore(size, '');
-};
-$('s-forget').onclick = function () {
-  if (!confirm('Pick up the pkgs that were moved back again? They are moved into the ps4 folder and added on the next scan.')) return;
-  api('/api/restored/forget', 'POST', null, function (err, j) { say(err ? 'Error: ' + err : j.message); });
 };
 
 /* --- choosing games to move back --- */
@@ -389,7 +384,7 @@ $('p-go').onclick = function () {
   if (!tids.length) return;
   if (!confirm('Move the pkgs of ' + tids.length + ' game(s), each with its update and all its add-ons, back to where they ' +
       'came from?\n\nThe open game is closed now, without saving. The games leave the library' +
-      (tids.length > size ? ', ' + size + ' at a time' : '') + '. No pkg is deleted.')) return;
+      (tids.length > size ? ', ' + size + ' at a time' : '') + ' and are added again from those folders on the next scan. No pkg is deleted.')) return;
   startRestore(size, 'title_ids=' + tids.join(','));
 };
 
@@ -447,12 +442,18 @@ $('u-go').onclick = function () {
   });
 };
 function dlcBoxes() { return $('d-rows').getElementsByTagName('input'); }
+/* Only add-ons with content count for the limit: unlock-only ones are never mounted. */
+function hasData(box) { return box.getAttribute('data-d') === '1'; }
 function dlcUpdate() {
-  var b = dlcBoxes(), n = 0, limit = cur.dlc_limit, i;
-  for (i = 0; i < b.length; i++) n += b[i].checked ? 1 : 0;
-  for (i = 0; i < b.length; i++) b[i].disabled = !b[i].checked && n >= limit;
-  $('d-all').checked = n > 0 && n === Math.min(b.length, limit);
-  $('d-info').innerHTML = n + ' of ' + b.length + ' on' + (n >= limit ? ' (limit reached)' : '');
+  var b = dlcBoxes(), n = 0, nd = 0, data = 0, limit = cur.dlc_limit, i;
+  for (i = 0; i < b.length; i++) {
+    n += b[i].checked ? 1 : 0;
+    nd += b[i].checked && hasData(b[i]) ? 1 : 0;
+    data += hasData(b[i]) ? 1 : 0;
+  }
+  for (i = 0; i < b.length; i++) b[i].disabled = hasData(b[i]) && !b[i].checked && nd >= limit;
+  $('d-all').checked = n > 0 && n === b.length - data + Math.min(data, limit);
+  $('d-info').innerHTML = n + ' of ' + b.length + ' on, ' + nd + ' of ' + limit + ' with content' + (nd >= limit ? ' (limit reached)' : '');
 }
 function openDlcs(tid) {
   api('/api/game?title_id=' + tid, 'GET', null, function (err, g) {
@@ -463,7 +464,7 @@ function openDlcs(tid) {
     var rows = '', d;
     for (var i = 0; i < g.dlcs.length; i++) {
       d = g.dlcs[i];
-      rows += '<tr><td class="c"><input type="checkbox" value="' + esc(d.content_id) + '"' + (d.on ? ' checked' : '') + '></td>' +
+      rows += '<tr><td class="c"><input type="checkbox" value="' + esc(d.content_id) + '"' + (d.data ? ' data-d="1"' : '') + (d.on ? ' checked' : '') + '></td>' +
         '<td>' + esc(d.name) + '<div class="meta">' + esc(d.content_id) + '</div></td>' +
         '<td>' + (d.data ? 'Content' : 'Unlock') + copyText(d) + '</td></tr>';
     }
@@ -475,8 +476,11 @@ function openDlcs(tid) {
   });
 }
 $('d-all').onclick = function () {
-  var b = dlcBoxes(), on = this.checked;
-  for (var i = 0; i < b.length; i++) b[i].checked = on && i < cur.dlc_limit;
+  var b = dlcBoxes(), on = this.checked, nd = 0;
+  for (var i = 0; i < b.length; i++) {
+    b[i].checked = on && (!hasData(b[i]) || nd < cur.dlc_limit);
+    nd += b[i].checked && hasData(b[i]) ? 1 : 0;
+  }
   dlcUpdate();
 };
 $('d-cancel').onclick = function () { show('v-games'); };

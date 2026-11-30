@@ -41,6 +41,7 @@
 #include <ps5/kernel.h>
 
 #include "accopy.h"
+#include "klogdup.h"
 #include "build.h"
 #include "catalog.h"
 #include "crypto.h"
@@ -58,7 +59,7 @@
 #include "web.h"
 #include "icon_data.h"
 
-#define VERSION "PS4Mount 0.7.3"
+#define VERSION "PS4Mount 0.8.0"
 #define LOCK_PORT 9032
 #define SCAN_SECONDS 10
 #define STATE_DIR "/data/ps4mount"
@@ -73,9 +74,8 @@
 #define BATCH_QUIET 10 /* seconds without writes to the system databases between groups */
 #define MAX_DLC_TIDS 8
 
-#define MAX_SCAN_PATHS 8
+#define MAX_SCAN_PATHS 64
 #define CONFIG_PATH STATE_DIR "/config.txt"
-#define RESTORED_LIST STATE_DIR "/restored.txt" /* pkgs moved back: not picked up again */
 /* Add-ons turned off in the panel (content IDs): left out when their game is added. Shared
  * by the quick toggle (app_addon), the per-game page (app_choose_dlc) and an add-on deleted
  * from the system storage screen. */
@@ -390,11 +390,18 @@ static int write_buf(const char *path, const buf_t *b) {
 
 /* --- registration --- */
 
-/* An add-on pkg, anywhere on the drive of its game. */
+/* What the scan keeps of an add-on pkg. Games can have hundreds of add-ons, so the pkg
+ * itself is opened only when it is used. */
+typedef struct {
+    char content_id[37], title_id[10];
+    uint64_t pkg_size;
+    uint8_t digest[32];
+} dlc_pkg_t;
+
 typedef struct {
     char path[PATH_MAX];
-    pkg_t pkg;
-    sfo_t sfo;
+    dlc_pkg_t pkg;
+    char name[128], ver[8]; /* param.sfo TITLE and VERSION */
     int data; /* 1: has data (mounted by the game), 0: only unlocks content */
 } dlc_src_t;
 
@@ -421,6 +428,8 @@ typedef struct {
     int ndlc_tids;
 } title_src_t;
 
+static const char *drive_rel(const char *root, const char *path);
+
 static int read_sfo(pkg_t *pkg, sfo_t *sfo) {
     size_t len;
     uint8_t *d = pkg_entry(pkg, 0x1000, &len);
@@ -433,8 +442,6 @@ static void src_close(title_src_t *t) {
     pkg_close(&t->app);
     if (t->has_patch)
         pkg_close(&t->patch);
-    for (int i = 0; i < t->ndlc_all; i++)
-        pkg_close(&t->dlc[i].pkg);
     free(t->dlc);
     t->dlc = NULL;
     t->ndlc = t->ndlc_all = t->dlc_cap = 0;
@@ -445,17 +452,29 @@ static int dlc_cmp(const void *a, const void *b) {
 }
 
 static int addon_off(const char *content_id);
+static void addons_off_load(void);
 static int first_time(const char *path);
 
 /* The add-ons the catalog grouped with the game: the ones in use first, then the ones
  * turned off in the panel (/data/ps4mount/addons-off.txt, shared with app_addon and the
  * per-game page's app_choose_dlc), up to ndlc_all, so the per-game page can list and
- * re-enable them. A second copy of an add-on, and one deleted on the console, is left out. */
+ * re-enable them. Every unlock-only add-on stays on unless turned off; add-ons with data
+ * count toward DLC_LIMIT. A second copy of an add-on, and one deleted on the console, is
+ * left out. */
 static void dlc_open(title_src_t *t, const catalog_t *c, const cat_game_t *g) {
     const cat_pkg_t *list[CAT_MAX_DLC];
     int nlist = catalog_dlc_of(g_cat, c, g, list, CAT_MAX_DLC);
+    if (!nlist)
+        return;
     if (nlist == CAT_MAX_DLC && first_time(t->app_path))
         printf("[scan] %s: has %d or more add-ons; only %d are used\n", t->app.title_id, CAT_MAX_DLC, MAX_DLC);
+    pkg_t *pkg = malloc(sizeof(*pkg));
+    sfo_t *sfo = malloc(sizeof(*sfo));
+    if (!pkg || !sfo) {
+        free(pkg);
+        free(sfo);
+        return;
+    }
     for (int k = 0; k < nlist && t->ndlc_all < MAX_DLC; k++) {
         const cat_pkg_t *p = list[k];
         int dup = 0;
@@ -465,8 +484,8 @@ static void dlc_open(title_src_t *t, const catalog_t *c, const cat_game_t *g) {
         snprintf(rm, sizeof(rm), STATE_DIR "/%s.removed", p->content_id);
         if (dup || exists(rm)) /* removed: deleted on the console */
             continue;
-        if (t->ndlc_all == t->dlc_cap) { /* about 100 KB per add-on: grown as they are found */
-            int cap = t->dlc_cap ? t->dlc_cap * 2 : 4;
+        if (t->ndlc_all == t->dlc_cap) {
+            int cap = t->dlc_cap ? t->dlc_cap * 2 : 16;
             if (cap > MAX_DLC)
                 cap = MAX_DLC;
             dlc_src_t *grown = realloc(t->dlc, sizeof(*grown) * (size_t)cap);
@@ -475,18 +494,31 @@ static void dlc_open(title_src_t *t, const catalog_t *c, const cat_game_t *g) {
             t->dlc = grown;
             t->dlc_cap = cap;
         }
-        dlc_src_t *a = &t->dlc[t->ndlc_all];
-        snprintf(a->path, sizeof(a->path), "%s", p->path);
         /* the catalog checked the category and the fake key when it first read the pkg;
          * checking the key again on every scan would cost an RSA operation per add-on */
-        if (pkg_open(&a->pkg, a->path) || read_sfo(&a->pkg, &a->sfo)) {
-            if (a->pkg.fd > 0)
-                pkg_close(&a->pkg);
+        if (pkg_open(pkg, p->path))
+            continue;
+        if (read_sfo(pkg, sfo)) {
+            pkg_close(pkg);
             continue;
         }
-        a->data = a->pkg.header[0x77] == 0x1b; /* content type: 0x1b with data, 0x1c license only */
+        dlc_src_t *a = &t->dlc[t->ndlc_all];
+        memset(a, 0, sizeof(*a));
+        snprintf(a->path, sizeof(a->path), "%s", p->path);
+        snprintf(a->pkg.content_id, sizeof(a->pkg.content_id), "%s", pkg->content_id);
+        snprintf(a->pkg.title_id, sizeof(a->pkg.title_id), "%s", pkg->title_id);
+        a->pkg.pkg_size = pkg->pkg_size;
+        memcpy(a->pkg.digest, pkg->digest, sizeof(a->pkg.digest));
+        a->data = pkg->header[0x77] == 0x1b; /* content type: 0x1b with data, 0x1c license only */
+        const sfo_item_t *it = sfo_get(sfo, "TITLE");
+        snprintf(a->name, sizeof(a->name), "%s", it && !it->is_int ? it->sval : "");
+        it = sfo_get(sfo, "VERSION");
+        snprintf(a->ver, sizeof(a->ver), "%s", it && !it->is_int ? it->sval : "01.00");
+        pkg_close(pkg);
         t->ndlc_all++;
     }
+    free(pkg);
+    free(sfo);
     if (!t->ndlc_all)
         return;
     qsort(t->dlc, (size_t)t->ndlc_all, sizeof(*t->dlc), dlc_cmp);
@@ -499,8 +531,11 @@ static void dlc_open(title_src_t *t, const catalog_t *c, const cat_game_t *g) {
     }
     int on = 0, k = 0;
     for (int pass = 0; pass < 2; pass++)
-        for (int i = 0; i < t->ndlc_all; i++) {
-            int is_off = addon_off(t->dlc[i].pkg.content_id) != 0;
+        for (int i = 0, data = 0; i < t->ndlc_all; i++) {
+            int off = addon_off(t->dlc[i].pkg.content_id) != 0;
+            int is_off = off || (t->dlc[i].data && data >= DLC_LIMIT);
+            if (!off && t->dlc[i].data)
+                data++;
             if (is_off == pass)
                 sorted[k++] = t->dlc[i];
             on += !pass && !is_off;
@@ -590,6 +625,24 @@ static int src_open(title_src_t *t, const char *root, const char *tid) {
         for (int i = 0; i < 32; i++)
             snprintf(digest + i * 2, 3, "%02x", t->patch.digest[i]);
     snprintf(t->marker, sizeof(t->marker), "%s\n%s\n", t->dir, t->has_patch ? digest : "nopatch");
+    size_t dir_len = strlen(t->dir);
+    if (strncmp(t->app_path, t->dir, dir_len) || (t->has_patch && strncmp(t->patch_path, t->dir, dir_len))) {
+        /* used where they are: moving a pkg adds the game again. Organized games keep their
+         * marker, so they are not added again. The drive name is left out: it can change. */
+        buf_t where = {0};
+        uint8_t h[32];
+        buf_printf(&where, "%s\n%s", drive_rel(root, t->app_path), t->has_patch ? drive_rel(root, t->patch_path) : "");
+        sha256(where.data, where.len, h);
+        buf_free(&where);
+        size_t n = strlen(t->marker);
+        snprintf(t->marker + n, sizeof(t->marker) - n, "at ");
+        for (int i = 0; i < 32; i++) {
+            n = strlen(t->marker);
+            snprintf(t->marker + n, sizeof(t->marker) - n, "%02x", h[i]);
+        }
+        n = strlen(t->marker);
+        snprintf(t->marker + n, sizeof(t->marker) - n, "\n");
+    }
     if (g_cfg.dlc)
         dlc_open(t, cat, g);
     if (t->ndlc) {
@@ -730,10 +783,14 @@ static int place_license(pkg_t *pkg) {
  * title ID) over /user/addcont/<ADD-ON TID>. It holds ac.pkg as a symlink to the pkg on
  * the drive plus ac.json/ac.pbm. Also writes the PlayGo records, the license slot and,
  * for add-ons with data, the icon. */
-static int place_dlc(dlc_src_t *a) {
-    pkg_t *pkg = &a->pkg;
-    const sfo_item_t *v = sfo_get(&a->sfo, "VERSION");
-    const char *ver = v && !v->is_int ? v->sval : "01.00", *label = pkg->content_id + 20;
+static int place_dlc(const dlc_src_t *a) {
+    pkg_t *pkg = malloc(sizeof(*pkg));
+    if (!pkg || pkg_open(pkg, a->path)) {
+        free(pkg);
+        printf("[reg] add-on %s: pkg unreadable\n", a->pkg.content_id);
+        return -1;
+    }
+    const char *ver = a->ver, *label = pkg->content_id + 20;
     char dir[PATH_MAX], p[PATH_MAX], q[PATH_MAX];
     snprintf(dir, sizeof(dir), HOLD_DIR "/addcont/%s/%s", pkg->title_id, label);
     mkdirs(dir, 0777);
@@ -774,11 +831,13 @@ static int place_dlc(dlc_src_t *a) {
     buf_free(&pdb);
     if (rc)
         printf("[reg] add-on %s: could not write its files\n", pkg->content_id);
+    pkg_close(pkg);
+    free(pkg);
     return rc ? -1 : 0;
 }
 
 /* An add-on turned off: its internal folder and records go, so the game no longer sees it. */
-static void drop_dlc(const pkg_t *pkg) {
+static void drop_dlc(const dlc_pkg_t *pkg) {
     char p[PATH_MAX];
     snprintf(p, sizeof(p), HOLD_DIR "/addcont/%s/%s", pkg->title_id, pkg->content_id + 20);
     if (!exists(p))
@@ -834,7 +893,7 @@ int sceAppInstUtilAppUnInstallAddcont(const char *title_id, const char *addcont_
  * system together after a scan, which copies them one by one in that order. The calls run in their own
  * thread; the main loop follows each copy in ac_poll (klog copy lines, then the file size). */
 #define AC_RETURN_S 60 /* a call still running this long after the copy reached full size is not waited for */
-#define AC_MAX_JOBS 64 /* independent of MAX_DLC: this bounds the install queue, not the listing cap */
+#define AC_MAX_JOBS 64 /* independent of MAX_DLC: bounds each copy batch, the rest go in the next one */
 
 typedef struct {
     int data, started, ended, copy_start, copy_end; /* copy_*: klog lines seen */
@@ -925,12 +984,13 @@ static int ac_queue(const dlc_src_t *a, const char *game_tid, char *why, size_t 
     snprintf(j->cid, sizeof(j->cid), "%s", a->pkg.content_id);
     snprintf(j->game, sizeof(j->game), "%s", game_tid);
     snprintf(j->pkg_path, sizeof(j->pkg_path), "%s", a->path);
-    const sfo_item_t *it = sfo_get(&a->sfo, "TITLE");
-    snprintf(j->name, sizeof(j->name), "%s", it && !it->is_int ? it->sval : a->pkg.content_id);
+    snprintf(j->name, sizeof(j->name), "%s", a->name[0] ? a->name : a->pkg.content_id);
     j->size = a->pkg.pkg_size;
     char pend[96];
     ac_pend_path(pend, sizeof(pend), j->cid);
-    if (accopy_mark(STATE_DIR, j->cid, a->path) || write_file(pend, "", 0, 0666)) {
+    char mark[PATH_MAX + 32];
+    snprintf(mark, sizeof(mark), "%s\ngame=%s\n", a->path, game_tid);
+    if (accopy_mark(STATE_DIR, j->cid, mark) || write_file(pend, "", 0, 0666)) {
         snprintf(why, cap, "state files not written");
         return -1;
     }
@@ -1017,7 +1077,7 @@ static int ac_uninstall(const char *cid) {
 }
 
 /* Uninstalls the add-ons PS4Mount copied for game (every game when NULL): their .accopy
- * file holds the pkg path, <root>/ps4/<GAME>/addcont/... */
+ * file holds the pkg path and the game. */
 static void ac_uninstall_copies(const char *game) {
     DIR *d = opendir(STATE_DIR);
     if (!d)
@@ -1026,7 +1086,7 @@ static void ac_uninstall_copies(const char *game) {
     while ((e = readdir(d))) {
         if (strlen(e->d_name) != 36 + 7 || strcmp(e->d_name + 36, ".accopy"))
             continue;
-        char cid[40], path[96], pkg[PATH_MAX] = "", tag[16];
+        char cid[40], path[96], pkg[PATH_MAX + 32] = "", tag[16], owner[24];
         snprintf(cid, sizeof(cid), "%.36s", e->d_name);
         snprintf(path, sizeof(path), STATE_DIR "/%s", e->d_name);
         int fd = open(path, O_RDONLY);
@@ -1035,8 +1095,10 @@ static void ac_uninstall_copies(const char *game) {
             pkg[n > 0 ? n : 0] = 0;
             close(fd);
         }
+        /* marks from earlier versions only hold the path, inside the game's folder */
         snprintf(tag, sizeof(tag), "/ps4/%s/", game ? game : "");
-        if (game && !strstr(pkg, tag))
+        snprintf(owner, sizeof(owner), "game=%s\n", game ? game : "");
+        if (game && !strstr(pkg, tag) && !strstr(pkg, owner))
             continue;
         char copy[PATH_MAX];
         ac_copy_path(copy, sizeof(copy), cid);
@@ -1188,7 +1250,9 @@ static int ac_job_step(ac_job_t *j, int head, int next_started, time_t now, char
     ac_copy_path(p, sizeof(p), j->cid);
     uint64_t cur = stat(p, &st) ? 0 : (uint64_t)st.st_blocks * 512;
     int r = acwait_step(&j->wait, cur < j->size ? cur : j->size - 1, j->size, now);
-    if (j->copy_end)
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof(dir), "/user/addcont/%.9s/%s", j->cid + 7, j->cid + 20);
+    if (j->copy_end || accopy_files_done(dir, j->size)) /* without klog the files say it */
         return j->called ? 1 : ac_files_written(j, now, why, cap);
     if (next_started)
         return ac_files_written(j, now, why, cap); /* the system moved on: its end line was missed */
@@ -1660,6 +1724,7 @@ static void ac_reconcile(title_src_t *t) {
         case AC_TURN_OFF:
             /* deleted from the system storage screen: off until turned on in the panel */
             kv_set(ADDONS_OFF_FILE, cid, "off");
+            addons_off_load();
             accopy_unmark(STATE_DIR, cid);
             printf("[accopy] %s: deleted on the console, turned off\n", cid);
             break;
@@ -1860,7 +1925,7 @@ static const char *update_choice(const char *tid) {
     return NULL;
 }
 
-#define MAX_ADDONS_OFF 512
+#define MAX_ADDONS_OFF 2048
 
 static char g_off[MAX_ADDONS_OFF][37];
 static int g_noff;
@@ -2210,7 +2275,7 @@ static void install_all(char (*tids)[10], int n) {
  * shows where an add-on the game does not see stops (reported below 6.00). */
 static void log_dlc_state(const title_src_t *t) {
     for (int i = 0; i < t->ndlc; i++) {
-        const pkg_t *p = &t->dlc[i].pkg;
+        const dlc_pkg_t *p = &t->dlc[i].pkg;
         const char *label = p->content_id + 20;
         char link[PATH_MAX], pdb[PATH_MAX], target[64], tables[128];
         snprintf(link, sizeof(link), HOLD_DIR "/addcont/%s/%s/ac.pkg", p->title_id, label);
@@ -2274,9 +2339,6 @@ static int sfo_serves(const sfo_t *sfo, const char *prefix) {
     return 0;
 }
 
-/* The game on this drive an add-on belongs to: same title ID, or a game (or its
- * update) that names the add-on's content ID prefix in SERVICE_ID_ADDCONT_ADD_n
- * (regional versions share add-ons this way). */
 static int find_dlc_game(const char *root, const pkg_t *dlc, char *tid) {
     char lib[PATH_MAX], p[PATH_MAX];
     snprintf(lib, sizeof(lib), "%s/ps4", root);
@@ -2396,7 +2458,6 @@ static const char *drive_rel(const char *root, const char *path) {
     return !strncmp(path, root, n) && path[n] == '/' ? path + n + 1 : path;
 }
 
-/* Records where a pkg moved into <root>/ps4/<TID>/<rel> came from. */
 /* A free name for an update kept aside: replaced/patch-<time>.pkg, with -1, -2... when two
  * are kept in the same second. 0 when found. */
 static int aside_name(const char *game, char *rel, size_t n) {
@@ -2416,6 +2477,7 @@ static int aside_name(const char *game, char *rel, size_t n) {
     return -1;
 }
 
+/* Records where a pkg moved into <root>/ps4/<TID>/<rel> came from. */
 static void record_origin(const char *root, const char *tid, const char *rel, const char *from) {
     char game[PATH_MAX];
     snprintf(game, sizeof(game), "%s/ps4/%s", root, tid);
@@ -2469,127 +2531,122 @@ static int adopt_dir_pkgs(const char *root, const char *dir) {
     struct dirent *e;
     char path[PATH_MAX], dst[PATH_MAX];
     for (int pass = 0; pass < 2; pass++, rewinddir(d)) {
-    if (pass == 1)
-        g_lib_sig = lib_signature(root); /* games moved in pass 0 count */
-    while ((e = readdir(d))) {
-        size_t n = strlen(e->d_name);
-        if (n < 5 || strcasecmp(e->d_name + n - 4, ".pkg"))
-            continue;
-        snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-        struct stat rs;
-        if (!stat(path, &rs) && restored_has(RESTORED_LIST, drive_rel(root, path), (uint64_t)rs.st_size)) {
-            if (first_time(path))
-                printf("[scan] skip %s (moved back from ps4/ on request)\n", path);
-            continue;
-        }
-        waiting_t *w = waiting_find(path);
-        if (w && w->sig == g_lib_sig)
-            continue; /* waiting add-on, and no new game since the last check */
-        pkg_t pkg;
-        if (pkg_open(&pkg, path)) {
-            if (pass == 0 && first_time(path))
-                printf("[scan] skip %s (cannot read the pkg header: not a PS4 pkg, or unreadable)\n", path);
-            continue;
-        }
-        sfo_t sfo;
-        const sfo_item_t *cat = NULL;
-        if (!read_sfo(&pkg, &sfo))
-            cat = sfo_get(&sfo, "CATEGORY");
-        int is_app = cat && !strcmp(cat->sval, "gd"), is_patch = cat && !strcmp(cat->sval, "gp");
-        int is_dlc = cat && !strcmp(cat->sval, "ac");
-        if (is_dlc || pass == 1) {
-            /* add-ons go in the second pass: their game may be in this folder too */
-            if (pass == 1 && is_dlc && strncmp(pkg.title_id, "CUSA", 4)) {
-                if (first_time(path))
-                    printf("[scan] skip %s (add-on %s is not for a PS4 title)\n", path, pkg.content_id);
-            } else if (pass == 1 && is_dlc) {
-                if (!g_cfg.dlc) {
+        if (pass == 1)
+            g_lib_sig = lib_signature(root); /* games moved in pass 0 count */
+        while ((e = readdir(d))) {
+            size_t n = strlen(e->d_name);
+            if (n < 5 || strcasecmp(e->d_name + n - 4, ".pkg"))
+                continue;
+            snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+            waiting_t *w = waiting_find(path);
+            if (w && w->sig == g_lib_sig)
+                continue; /* waiting add-on, and no new game since the last check */
+            pkg_t pkg;
+            if (pkg_open(&pkg, path)) {
+                if (pass == 0 && first_time(path))
+                    printf("[scan] skip %s (cannot read the pkg header: not a PS4 pkg, or unreadable)\n", path);
+                continue;
+            }
+            sfo_t sfo;
+            const sfo_item_t *cat = NULL;
+            if (!read_sfo(&pkg, &sfo))
+                cat = sfo_get(&sfo, "CATEGORY");
+            int is_app = cat && !strcmp(cat->sval, "gd"), is_patch = cat && !strcmp(cat->sval, "gp");
+            int is_dlc = cat && !strcmp(cat->sval, "ac");
+            if (is_dlc || pass == 1) {
+                /* add-ons go in the second pass: their game may be in this folder too */
+                if (pass == 1 && is_dlc && strncmp(pkg.title_id, "CUSA", 4)) {
                     if (first_time(path))
-                        printf("[scan] skip %s (add-ons are turned off)\n", path);
-                } else if (pkg_fake_key(&pkg))
-                    moved += adopt_dlc(root, e->d_name, path, &pkg);
-                else if (first_time(path))
-                    printf("[scan] skip %s (not a fake add-on pkg)\n", path);
+                        printf("[scan] skip %s (add-on %s is not for a PS4 title)\n", path, pkg.content_id);
+                } else if (pass == 1 && is_dlc) {
+                    if (!g_cfg.dlc) {
+                        if (first_time(path))
+                            printf("[scan] skip %s (add-ons are turned off)\n", path);
+                    } else if (pkg_fake_key(&pkg))
+                        moved += adopt_dlc(root, e->d_name, path, &pkg);
+                    else if (first_time(path))
+                        printf("[scan] skip %s (not a fake add-on pkg)\n", path);
+                }
+                pkg_close(&pkg);
+                continue;
             }
+            int ok = (is_app || is_patch) && !strncmp(pkg.title_id, "CUSA", 4) && pkg_fake_key(&pkg);
+            char tid[10], ver[16] = "";
+            uint8_t digest[32];
+            snprintf(tid, sizeof(tid), "%s", pkg.title_id);
+            memcpy(digest, pkg.digest, sizeof(digest));
+            const sfo_item_t *av = ok ? sfo_get(&sfo, "APP_VER") : NULL;
+            if (av && !av->is_int)
+                snprintf(ver, sizeof(ver), "%s", av->sval);
             pkg_close(&pkg);
-            continue;
-        }
-        int ok = (is_app || is_patch) && !strncmp(pkg.title_id, "CUSA", 4) && pkg_fake_key(&pkg);
-        char tid[10], ver[16] = "";
-        uint8_t digest[32];
-        snprintf(tid, sizeof(tid), "%s", pkg.title_id);
-        memcpy(digest, pkg.digest, sizeof(digest));
-        const sfo_item_t *av = ok ? sfo_get(&sfo, "APP_VER") : NULL;
-        if (av && !av->is_int)
-            snprintf(ver, sizeof(ver), "%s", av->sval);
-        pkg_close(&pkg);
-        if (!ok) {
-            if (first_time(path))
-                printf("[scan] skip %s (not a fake PS4 game or update pkg)\n", path);
-            continue;
-        }
-        if (installed_internally(tid)) {
-            if (first_time(path))
-                printf("[scan] skip %s (%s is installed internally)\n", path, tid);
-            continue;
-        }
-        snprintf(dst, sizeof(dst), "%s/ps4/%s", root, tid);
-        mkdirs(dst, 0777);
-        snprintf(dst, sizeof(dst), "%s/ps4/%s/%s", root, tid, is_app ? "app.pkg" : "patch.pkg");
-        if (exists(dst)) {
-            pkg_t cur;
-            char cur_ver[16] = "";
-            int same = !pkg_open(&cur, dst) && !memcmp(cur.digest, digest, sizeof(digest));
-            if (cur.fd > 0) {
-                sfo_t cs;
-                const sfo_item_t *cv = read_sfo(&cur, &cs) ? NULL : sfo_get(&cs, "APP_VER");
-                if (cv && !cv->is_int)
-                    snprintf(cur_ver, sizeof(cur_ver), "%s", cv->sval);
-                pkg_close(&cur);
-            }
-            if (same || is_app) {
-                /* duplicates, and a second copy of a game, stay where they are */
+            if (!ok) {
                 if (first_time(path))
-                    notify(same ? "%s is already in use for %s; the copy was left in the USB root"
-                                : "%s: %s already has a game package; the new one was left in the USB root",
-                           e->d_name, tid);
+                    printf("[scan] skip %s (not a fake PS4 game or update pkg)\n", path);
                 continue;
             }
-            char game[PATH_MAX], rel[64], old[PATH_MAX + 64], was[PATH_MAX];
-            snprintf(game, sizeof(game), "%s/ps4/%s", root, tid);
-            if (aside_name(game, rel, sizeof(rel)))
+            if (installed_internally(tid)) {
+                if (first_time(path))
+                    printf("[scan] skip %s (%s is installed internally)\n", path, tid);
                 continue;
-            snprintf(old, sizeof(old), "%s/%s", game, rel);
-            if (cur_ver[0] && strcmp(ver, cur_ver) < 0) {
-                /* an older update: kept aside, the newest stays in use */
-                if (rename(path, old)) {
-                    printf("[scan] keep %s aside: %s\n", path, strerror(errno));
+            }
+            snprintf(dst, sizeof(dst), "%s/ps4/%s", root, tid);
+            mkdirs(dst, 0777);
+            snprintf(dst, sizeof(dst), "%s/ps4/%s/%s", root, tid, is_app ? "app.pkg" : "patch.pkg");
+            if (exists(dst)) {
+                pkg_t cur;
+                char cur_ver[16] = "";
+                int same = !pkg_open(&cur, dst) && !memcmp(cur.digest, digest, sizeof(digest));
+                if (cur.fd > 0) {
+                    sfo_t cs;
+                    const sfo_item_t *cv = read_sfo(&cur, &cs) ? NULL : sfo_get(&cs, "APP_VER");
+                    if (cv && !cv->is_int)
+                        snprintf(cur_ver, sizeof(cur_ver), "%s", cv->sval);
+                    pkg_close(&cur);
+                }
+                if (same || is_app) {
+                    /* duplicates, and a second copy of a game, stay where they are */
+                    if (first_time(path))
+                        notify(same ? "%s is already in use for %s; the copy was left in the USB root"
+                                    : "%s: %s already has a game package; the new one was left in the USB root",
+                               e->d_name, tid);
                     continue;
                 }
-                printf("[scan] moved %s -> %s\n", path, old);
-                record_origin(root, tid, rel, path);
-                notify("Older update for %s (v%s) kept in ps4/%s/replaced, v%s stays in use", tid, ver, tid, cur_ver);
+                char game[PATH_MAX], rel[64], old[PATH_MAX + 64], was[PATH_MAX];
+                snprintf(game, sizeof(game), "%s/ps4/%s", root, tid);
+                if (aside_name(game, rel, sizeof(rel)))
+                    continue;
+                snprintf(old, sizeof(old), "%s/%s", game, rel);
+                if (cur_ver[0] && strcmp(ver, cur_ver) < 0) {
+                    /* an older update: kept aside, the newest stays in use */
+                    if (rename(path, old)) {
+                        printf("[scan] keep %s aside: %s\n", path, strerror(errno));
+                        continue;
+                    }
+                    printf("[scan] moved %s -> %s\n", path, old);
+                    record_origin(root, tid, rel, path);
+                    notify("Older update for %s (v%s) kept in ps4/%s/replaced, v%s stays in use", tid, ver, tid,
+                           cur_ver);
+                    moved++;
+                    continue;
+                }
+                /* a newer (or other) update: it replaces the current one, which is kept aside */
+                if (rename(dst, old)) {
+                    printf("[scan] keep %s aside: %s\n", dst, strerror(errno));
+                    continue;
+                }
+                /* the update kept aside keeps its original name */
+                if (!origin_find(game, "patch.pkg", was, sizeof(was)))
+                    origin_add(game, rel, was);
+                notify("New update for %s (v%s): the previous one was moved to ps4/%s/replaced", tid, ver, tid);
+            }
+            if (rename(path, dst)) {
+                printf("[scan] move %s: %s\n", path, strerror(errno));
+            } else {
+                printf("[scan] moved %s -> %s\n", path, dst);
+                record_origin(root, tid, is_app ? "app.pkg" : "patch.pkg", path);
                 moved++;
-                continue;
             }
-            /* a newer (or other) update: it replaces the current one, which is kept aside */
-            if (rename(dst, old)) {
-                printf("[scan] keep %s aside: %s\n", dst, strerror(errno));
-                continue;
-            }
-            /* the update kept aside keeps its original name */
-            if (!origin_find(game, "patch.pkg", was, sizeof(was)))
-                origin_add(game, rel, was);
-            notify("New update for %s (v%s): the previous one was moved to ps4/%s/replaced", tid, ver, tid);
         }
-        if (rename(path, dst)) {
-            printf("[scan] move %s: %s\n", path, strerror(errno));
-        } else {
-            printf("[scan] moved %s -> %s\n", path, dst);
-            record_origin(root, tid, is_app ? "app.pkg" : "patch.pkg", path);
-            moved++;
-        }
-    }
     }
     closedir(d);
     return moved;
@@ -2791,14 +2848,6 @@ static void write_name_file(const title_src_t *t) {
     buf_free(&b);
 }
 
-/* Pkgs moved back (RESTORED_LIST) are left out of the catalog of the drive being walked. */
-static const char *g_walk_root;
-static int g_walk_restored;
-
-static int walk_skip(const char *path, uint64_t size) {
-    return g_walk_restored && restored_has(RESTORED_LIST, drive_rel(g_walk_root, path), size);
-}
-
 /* Finds the pkgs on the drive (every folder) and groups them into games; only new or
  * changed pkgs are read, also across restarts (STATE_DIR/catalog-<drive>.txt). 0 when the
  * drive has no pkg. */
@@ -2813,12 +2862,10 @@ static int catalog_update(catalog_t *cat, const char *root, int fresh) {
             printf("[scan] %s: %d pkg(s) known from the last run\n", root, n);
     }
     int before = cat->npkgs;
-    g_walk_root = root;
-    g_walk_restored = exists(RESTORED_LIST);
     const char *ignore[MAX_SCAN_PATHS];
     for (int i = 0; i < g_cfg.nignore; i++)
         ignore[i] = g_cfg.ignore[i];
-    int unread = catalog_walk(cat, root, walk_skip, ignore, g_cfg.nignore);
+    int unread = catalog_walk(cat, root, NULL, ignore, g_cfg.nignore);
     if (fresh && cat->npkgs)
         notify("Scanning %s for PS4 games...", root + 5);
     if (unread) {
@@ -2886,8 +2933,14 @@ static void scan_root(const char *root, int fresh, int reconnected) {
     if (fresh && cat->dupes)
         notify("%s: %d game pkg(s) are second copies of a game and are not used", label, cat->dupes);
     static title_t titles[MAX_TITLES];
-    int count = 0, pending = 0, paused = 0;
-    for (int gi = 0; gi < cat->ngames && count < MAX_TITLES; gi++) {
+    static int over_told[NUM_DRIVES];
+    int idx = (int)(cat - g_cat);
+    int count = 0, pending = 0, paused = 0, over = 0;
+    for (int gi = 0; gi < cat->ngames; gi++) {
+        if (count == MAX_TITLES) {
+            over++;
+            continue;
+        }
         const char *tid = cat->games[gi].title_id;
         title_src_t src;
         if (src_open(&src, root, tid))
@@ -2912,6 +2965,13 @@ static void scan_root(const char *root, int fresh, int reconnected) {
         info_store(&src);
         src_close(&src);
     }
+    if (over)
+        g_managed_full += over;
+    if (over && (fresh || over > over_told[idx])) {
+        printf("[scan] %s: %d game(s) past the limit of %d not added\n", root, over, MAX_TITLES);
+        notify("%s: %d game(s) not added: PS4Mount handles up to %d games per drive", label, over, MAX_TITLES);
+    }
+    over_told[idx] = over;
     if (fresh && !count)
         notify("%s: no PS4 games found", label);
     else if (fresh)
@@ -3324,7 +3384,10 @@ static int klog_connect(void) {
     if (s >= 0)
         close(s);
     int fd = open("/dev/klog", O_RDONLY);
-    printf("[klog] /dev/klog fd=%d\n", fd);
+    static int was_missing;
+    if (fd >= 0 || !was_missing) /* retried on every pass: say it once until it changes */
+        printf("[klog] /dev/klog fd=%d\n", fd);
+    was_missing = fd < 0;
     return fd;
 }
 
@@ -3378,6 +3441,21 @@ static void start_delete_window(void) {
 }
 
 /* Copies klog lines about our titles (and crash/mount errors) into the log. */
+/* a kernel line worth keeping, once per KDUP_WINDOW_S: a system loop repeats its lines
+ * many times a second and would fill the log */
+static void trace_write(const char *line) {
+    static kdup_t dup;
+    char note[256];
+    time_t now = time(NULL);
+    while (kdup_flush(&dup, now, note, sizeof(note)))
+        printf("[klog] %s\n", note);
+    int r = kdup_line(&dup, line, now, note, sizeof(note));
+    if (r & KDUP_NOTE)
+        printf("[klog] %s\n", note);
+    if (r & KDUP_WRITE)
+        printf("[klog] %.300s\n", line);
+}
+
 static void trace_klog(const char *line) {
     static const char *keys[] = {"CRASH", "Trophy:Register", "_pfs_mount", "mountpfs", "PrepareProcessLaunch",
                                  "preLaunchCheck", "scePlayGoCore", "process_mount", "process_check", "sqlite",
@@ -3385,12 +3463,12 @@ static void trace_klog(const char *line) {
                                  "Addcont", "addcont", NULL};
     for (int i = 0; keys[i]; i++)
         if (strstr(line, keys[i])) {
-            printf("[klog] %.300s\n", line);
+            trace_write(line);
             return;
         }
     for (int i = 0; i < MAX_TITLES; i++)
         if (g_managed[i].used && strstr(line, g_managed[i].tid) && !strstr(line, "BGLayer") && !strstr(line, "PSM.UI")) {
-            printf("[klog] %.300s\n", line);
+            trace_write(line);
             return;
         }
 }
@@ -3774,9 +3852,8 @@ int app_game_json(const char *tid, buf_t *out, char *msg, size_t cap) {
     }
     buf_printf(out, "],\"dlcs\":[");
     for (int i = 0; i < t.ndlc_all; i++) {
-        const sfo_item_t *n = sfo_get(&t.dlc[i].sfo, "TITLE");
         buf_printf(out, "%s{\"content_id\":\"%s\",\"name\":", i ? "," : "", t.dlc[i].pkg.content_id);
-        json_str(out, n && !n->is_int ? n->sval : t.dlc[i].pkg.content_id + 20);
+        json_str(out, t.dlc[i].name[0] ? t.dlc[i].name : t.dlc[i].pkg.content_id + 20);
         buf_printf(out, ",\"on\":%s,\"data\":%s", i < t.ndlc ? "true" : "false", t.dlc[i].data ? "true" : "false");
         char why[128] = "";
         buf_printf(out, ",\"copy\":\"%s\",\"reason\":", ac_status(&t.dlc[i], i < t.ndlc, why, sizeof(why)));
@@ -3819,24 +3896,36 @@ int app_choose_update(const char *tid, const char *rel, char *msg, size_t cap) {
 /* on: content IDs of the add-ons to keep on, comma separated (empty: all off). */
 int app_choose_dlc(const char *tid, const char *on, char *msg, size_t cap) {
     char root[32];
-    int n = 0;
     for (const char *p = on; *p;) {
         size_t len = strcspn(p, ",");
         if (len != 36 || strspn(p, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") < 36) {
             snprintf(msg, cap, "invalid add-on: %.40s", p);
             return -1;
         }
-        n++;
         p += len;
         if (*p == ',')
             p++;
     }
-    if (n > DLC_LIMIT) {
-        snprintf(msg, cap, "At most %d add-ons can be on", DLC_LIMIT);
+    /* only add-ons with data use the devices a running game mounts its packages with */
+    title_src_t t;
+    if (find_root(tid, root, sizeof(root)) || src_open(&t, root, tid)) {
+        snprintf(msg, cap, "%s is not on any connected drive", tid);
         return -1;
     }
-    if (find_root(tid, root, sizeof(root))) {
-        snprintf(msg, cap, "%s is not on any connected drive", tid);
+    char *list = malloc(strlen(on) + 3);
+    int data = 0;
+    if (list) {
+        snprintf(list, strlen(on) + 3, "\n%s\n", on);
+        for (char *c = list; *c; c++)
+            if (*c == ',')
+                *c = '\n';
+        for (int i = 0; i < t.ndlc_all; i++)
+            data += t.dlc[i].data && dlc_listed(list, t.dlc[i].pkg.content_id);
+    }
+    free(list);
+    src_close(&t);
+    if (data > DLC_LIMIT) {
+        snprintf(msg, cap, "At most %d add-ons with content can be on (unlock-only add-ons do not count)", DLC_LIMIT);
         return -1;
     }
     if (game_open(tid)) {
@@ -3876,6 +3965,7 @@ static void apply_dlc_choice(const char *tid, const char *on) {
             if (keep_on && i >= t.ndlc)
                 acfail_clear(STATE_DIR, t.dlc[i].pkg.content_id); /* turned on again: tried anew */
         }
+        addons_off_load();
         printf("[panel] %s: add-ons changed\n", tid);
         notify("%s: add-ons changed, adding the game again", tid);
     }
@@ -4938,8 +5028,8 @@ static void clean_name(char *s) {
 }
 
 /* Moves <game_dir>/<rel> to its recorded original path (or fallback, relative to the
- * drive root, for pkgs moved before origins were recorded) and adds it to the list of
- * restored pkgs. 1 moved, 0 nothing there, -1 failed. */
+ * drive root, for pkgs moved before origins were recorded). 1 moved, 0 nothing there,
+ * -1 failed. */
 static int restore_pkg(const char *root, const char *game_dir, const char *rel, const char *fallback) {
     char src[PATH_MAX], orig[PATH_MAX], dst[PATH_MAX], dir[PATH_MAX];
     snprintf(src, sizeof(src), "%s/%s", game_dir, rel);
@@ -4958,7 +5048,6 @@ static int restore_pkg(const char *root, const char *game_dir, const char *rel, 
         printf("[restore] %s: %s\n", src, strerror(errno));
         return -1;
     }
-    restored_add(RESTORED_LIST, drive_rel(root, dst), (uint64_t)st.st_size);
     printf("[restore] %s -> %s\n", src, dst);
     return 1;
 }
@@ -5365,13 +5454,6 @@ int app_restore(const char *tids, char *msg, size_t cap) {
     return 0;
 }
 
-int app_restored_forget(char *msg, size_t cap) {
-    unlink(RESTORED_LIST);
-    g_next_scan = 0;
-    snprintf(msg, cap, "Pkgs moved back will be picked up again on the next scan");
-    return 0;
-}
-
 /* --- settings --- */
 
 /* A scan folder: relative to the drive, "" for the root. Folders inside ps4/ (where
@@ -5397,7 +5479,7 @@ static int clean_scan_path(const char *in, char *out, size_t n, char *why, size_
             return -1;
         }
     if (!strncasecmp(out, "ps4", 3) && (!out[3] || out[3] == '/')) {
-        snprintf(why, wn, "the ps4 folder holds the games PS4Mount already moved; choose another folder");
+        snprintf(why, wn, "the ps4 folder is always searched; it does not need to be listed");
         return -1;
     }
     return 0;
@@ -5461,6 +5543,7 @@ static void config_load(void) {
     config_t c = g_cfg;
     c.npaths = c.nignore = 0;
     char line[256], why[160], path[128];
+    int over = 0;
     while (fgets(line, sizeof(line), f)) {
         line[strcspn(line, "\r\n")] = 0;
         if (!strncmp(line, "batch=", 6))
@@ -5481,12 +5564,18 @@ static void config_load(void) {
             c.restore_batch = atoi(line + 14);
         else if (!strncmp(line, "pin=", 4) && pin_valid(line + 4))
             snprintf(c.pin, sizeof(c.pin), "%s", line + 4);
-        else if (!strncmp(line, "ignore=", 7) && c.nignore < MAX_SCAN_PATHS &&
-                 !clean_scan_path(line + 7, path, sizeof(path), why, sizeof(why)) && path[0])
-            snprintf(c.ignore[c.nignore++], sizeof(c.ignore[0]), "%s", path);
-        else if (!strncmp(line, "path=", 5) && c.npaths < MAX_SCAN_PATHS &&
-                 !clean_scan_path(line + 5, path, sizeof(path), why, sizeof(why)))
-            snprintf(c.paths[c.npaths++], sizeof(c.paths[0]), "%s", path);
+        else if (!strncmp(line, "ignore=", 7) &&
+                 !clean_scan_path(line + 7, path, sizeof(path), why, sizeof(why)) && path[0]) {
+            if (c.nignore < MAX_SCAN_PATHS)
+                snprintf(c.ignore[c.nignore++], sizeof(c.ignore[0]), "%s", path);
+            else
+                over++;
+        } else if (!strncmp(line, "path=", 5) && !clean_scan_path(line + 5, path, sizeof(path), why, sizeof(why))) {
+            if (c.npaths < MAX_SCAN_PATHS)
+                snprintf(c.paths[c.npaths++], sizeof(c.paths[0]), "%s", path);
+            else
+                over++;
+        }
     }
     fclose(f);
     if (c.batch_size < 1 || c.batch_size > 50)
@@ -5501,6 +5590,8 @@ static void config_load(void) {
     printf("[config] batch=%d batch_size=%d dlc=%d organize=%d restore_batch=%d folders=%d ignored=%d interval=%d\n",
            g_cfg.batch, g_cfg.batch_size, g_cfg.dlc, g_cfg.organize, g_cfg.restore_batch, g_cfg.npaths, g_cfg.nignore,
            g_cfg.interval);
+    if (over)
+        notify("Settings: %d folder(s) ignored, PS4Mount searches at most %d folders", over, MAX_SCAN_PATHS);
 }
 
 void app_config_json(buf_t *out) {
@@ -5547,7 +5638,7 @@ static void url_decode(const char *in, size_t len, char *out, size_t n) {
  * their value. */
 int app_config_set(const char *body, char *msg, size_t cap) {
     config_t c = g_cfg;
-    char value[1200], why[160] = "";
+    char value[MAX_SCAN_PATHS * 128], why[160] = ""; /* the folder list is the longest value */
     for (const char *p = body; p && *p;) {
         const char *amp = strchr(p, '&'), *eq = strchr(p, '=');
         size_t len = amp ? (size_t)(amp - p) : strlen(p);

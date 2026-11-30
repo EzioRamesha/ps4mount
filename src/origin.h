@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 gasb07
- * Where the pkgs came from, so they can be moved back, and which restored pkgs to leave alone. */
+ * Where the pkgs came from, so they can be moved back. */
 #pragma once
 
 #include <stddef.h>
@@ -18,8 +18,6 @@ int origin_find(const char *game_dir, const char *rel, char *orig, size_t n);
 /* List of pkgs moved back, which the scan must not pick up again: one
  * "<path from the drive root>\t<size>" line each. A pkg that was moved, renamed or changed
  * no longer matches and is picked up as usual. */
-int restored_add(const char *list, const char *rel, uint64_t size);
-int restored_has(const char *list, const char *rel, uint64_t size);
 
 /* Name of the file that shows a game's title in its ps4/<TID> folder: "<title>.txt", with
  * the characters exFAT does not allow replaced by '_' (UTF-8 is kept as is). */

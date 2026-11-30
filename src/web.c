@@ -341,12 +341,25 @@ void web_serve(int listen_fd) {
         web_handle(fd);
 }
 
+/* Largest request: the add-on choice of a game with hundreds of add-ons lists them all. */
+#define REQ_MAX (256 * 1024)
+
+static void web_request(int fd, char *req, size_t size);
+
 void web_handle(int fd) {
+    char *req = malloc(REQ_MAX);
+    if (req)
+        web_request(fd, req, REQ_MAX);
+    else
+        close(fd);
+    free(req);
+}
+
+static void web_request(int fd, char *req, size_t size) {
     struct timeval rtv = {2, 0}, stv = {3, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &stv, sizeof(stv));
-    char req[8192];
-    ssize_t n = read(fd, req, sizeof(req) - 1);
+    ssize_t n = read(fd, req, size - 1);
     if (n <= 0) {
         close(fd);
         return;
@@ -363,8 +376,8 @@ void web_handle(int fd) {
      * main loop for as long as it likes, so this also enforces a READ_LIMIT cumulative deadline,
      * exactly like send_all's SEND_LIMIT above. */
     time_t read_start = time(NULL);
-    while (!memchr(req, '\n', (size_t)n) && (size_t)n < sizeof(req) - 1 && time(NULL) - read_start < READ_LIMIT) {
-        ssize_t m = read(fd, req + n, sizeof(req) - 1 - (size_t)n);
+    while (!memchr(req, '\n', (size_t)n) && (size_t)n < size - 1 && time(NULL) - read_start < READ_LIMIT) {
+        ssize_t m = read(fd, req + n, size - 1 - (size_t)n);
         if (m <= 0)
             break;
         n += m;
@@ -376,9 +389,9 @@ void web_handle(int fd) {
     if (!cl)
         cl = strstr(req, "content-length:");
     long want = cl ? strtol(cl + 15, NULL, 10) : 0;
-    while (want > 0 && (size_t)n < sizeof(req) - 1 && (!body || (long)(n - (body + 4 - req)) < want) &&
+    while (want > 0 && (size_t)n < size - 1 && (!body || (long)(n - (body + 4 - req)) < want) &&
            time(NULL) - read_start < READ_LIMIT) {
-        ssize_t m = read(fd, req + n, sizeof(req) - 1 - (size_t)n);
+        ssize_t m = read(fd, req + n, size - 1 - (size_t)n);
         if (m <= 0)
             break;
         n += m;
@@ -388,8 +401,7 @@ void web_handle(int fd) {
     const char *head_end = body ? body : req + n;
     body = body ? body + 4 : req + n;
     /* path is sized for the fm API's worst case: /api/fm/move?src=<enc>&dst=<enc> with each
-     * path up to 1023 bytes percent-encoded (up to x3) plus the literal parts. req itself is
-     * already an 8192-byte stack buffer above, so this one keeps the same style. */
+     * path up to 1023 bytes percent-encoded (up to x3) plus the literal parts. */
     char method[8] = "", path[8192] = "", tid[10], msg[256];
     int consumed = 0;
     sscanf(req, "%7s %8191s%n", method, path, &consumed);
@@ -601,15 +613,17 @@ void web_handle(int fd) {
             }
         }
     } else if (post && !strncmp(path, "/api/dlc?", 9)) {
-        char on[64 * 37 + 1];
+        size_t cap = strlen(body) + 1; /* the decoded list is never longer than the body */
+        char *on = malloc(cap);
         if (title_param(path, tid))
             json_msg(fd, 0, "invalid title_id");
-        else if (form_value(body, "on", on, sizeof(on)))
+        else if (!on || form_value(body, "on", on, cap))
             json_msg(fd, 0, "invalid add-on list");
         else {
             int rc = app_choose_dlc(tid, on, msg, sizeof(msg));
             json_msg(fd, !rc, msg);
         }
+        free(on);
     } else if (post && !strncmp(path, "/api/restore", 12) && (path[12] == 0 || path[12] == '?')) {
         /* ?title_id=<one game>, body title_ids=<games, comma separated>, or neither for all */
         int rc;
@@ -631,9 +645,6 @@ void web_handle(int fd) {
             rc = app_restore(tids, msg, sizeof(msg));
         } else
             rc = app_restore(NULL, msg, sizeof(msg));
-        json_msg(fd, !rc, msg);
-    } else if (post && !strcmp(path, "/api/restored/forget")) {
-        int rc = app_restored_forget(msg, sizeof(msg));
         json_msg(fd, !rc, msg);
     } else if (!strcmp(path, "/api/config") && !post) {
         buf_t b = {0};

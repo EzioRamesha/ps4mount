@@ -9,6 +9,7 @@
 
 char g_stub_call[64], g_stub_arg[4096];
 int g_stub_calls;
+size_t g_stub_dlc_len;
 
 static int record(const char *call, const char *arg, char *msg, size_t cap) {
     snprintf(g_stub_call, sizeof(g_stub_call), "%s", call);
@@ -64,7 +65,6 @@ int app_stop_open(char *name, size_t cap) {
     return 1;
 }
 int app_restore(const char *tids, char *msg, size_t cap) { return record("restore", tids, msg, cap); }
-int app_restored_forget(char *msg, size_t cap) { return record("forget", NULL, msg, cap); }
 void app_config_json(buf_t *out) { buf_printf(out, "{\"batch\":true}"); }
 int app_config_set(const char *body, char *msg, size_t cap) { return record("config", body, msg, cap); }
 int app_icon(const char *tid, buf_t *out) {
@@ -100,6 +100,7 @@ int app_choose_update(const char *tid, const char *rel, char *msg, size_t cap) {
 int app_choose_dlc(const char *tid, const char *on, char *msg, size_t cap) {
     char arg[4096];
     snprintf(arg, sizeof(arg), "%s %s", tid, on);
+    g_stub_dlc_len = strlen(on);
     return record("dlc", arg, msg, cap);
 }
 int app_launch(const char *tid, int force, char *msg, size_t cap) {

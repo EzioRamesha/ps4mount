@@ -106,7 +106,7 @@ int main(void) {
 
     printf("state changes need POST\n");
     const char *changing[] = {"/api/mount?title_id=CUSA00001", "/api/unmount?title_id=CUSA00001", "/api/rescan",
-                              "/api/restore", "/api/restored/forget", "/api/stop", NULL};
+                              "/api/restore", "/api/stop", NULL};
     for (int i = 0; changing[i]; i++) {
         char req[256];
         snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\n\r\n", changing[i]);
@@ -162,8 +162,6 @@ int main(void) {
     CHECK(!strcmp(g_stub_call, "config") && !strcmp(g_stub_arg, "batch=1&restore_batch=5"));
     r = ask("GET /api/config HTTP/1.1\r\n\r\n");
     CHECK(status(r, "200") && strstr(r, "\"batch\""));
-    post("/api/restored/forget", "");
-    CHECK(!strcmp(g_stub_call, "forget"));
 
     printf("updates, add-ons and starting a game\n");
     r = ask("GET /api/game?title_id=CUSA00791 HTTP/1.1\r\n\r\n");
@@ -175,6 +173,25 @@ int main(void) {
           !strcmp(g_stub_arg, "CUSA00791 EP0001-CUSA00791_00-AAAAAAAAAAAAAAAA,EP0001-CUSA00791_00-BBBBBBBBBBBBBBBB"));
     r = post("/api/dlc?title_id=CUSA00791", "on=");
     CHECK(status(r, "200") && !strcmp(g_stub_arg, "CUSA00791 ")); /* all off */
+    {
+        /* a game with hundreds of add-ons: the list is far longer than one read */
+        static char body[900 * 39 + 8], req[sizeof(body) + 256];
+        size_t o = 3;
+        memcpy(body, "on=", o);
+        for (int i = 0; i < 900; i++) {
+            char one[48];
+            int n = snprintf(one, sizeof(one), "%sEP0001-CUSA00791_00-A%015d", i ? "%2C" : "", i);
+            if (n < 0 || (size_t)n >= sizeof(one) || o + (size_t)n >= sizeof(body))
+                break;
+            memcpy(body + o, one, (size_t)n);
+            o += (size_t)n;
+        }
+        body[o] = 0;
+        int len = snprintf(req, sizeof(req), "POST /api/dlc?title_id=CUSA00791 HTTP/1.1\r\nContent-Length: %zu\r\n\r\n%s",
+                           o, body);
+        r = ask2(req, (size_t)len, NULL);
+        CHECK(status(r, "200") && !strcmp(g_stub_call, "dlc") && g_stub_dlc_len == 900 * 37 - 1);
+    }
     r = post("/api/launch?title_id=CUSA00791", "");
     CHECK(status(r, "200") && !strcmp(g_stub_call, "launch") && !strcmp(g_stub_arg, "CUSA00791 0"));
     r = post("/api/launch?title_id=CUSA00002", "");

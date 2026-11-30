@@ -48,8 +48,6 @@ int app_stop_open(char *name, size_t cap);
 /* Closes the open game and moves the pkgs of the games in tids (comma separated title ids)
  * or of all games (NULL) back to where they came from. */
 int app_restore(const char *tids, char *msg, size_t cap);
-/* Forgets the pkgs moved back, so the scan picks them up again. */
-int app_restored_forget(char *msg, size_t cap);
 void app_config_json(buf_t *out);
 /* body: form-encoded settings; 0 when saved, msg says why not. */
 int app_config_set(const char *body, char *msg, size_t cap);

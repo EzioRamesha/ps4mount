@@ -57,5 +57,9 @@ echo "== add-on copies"
 $CC $FLAGS -o "$B/accopy_test" test/accopy_test.c src/accopy.c
 "$B/accopy_test"
 
+echo "== repeated klog lines"
+$CC $FLAGS -o "$B/klogdup_test" test/klogdup_test.c src/klogdup.c
+"$B/klogdup_test"
+
 echo "== panel translations"
 if command -v node >/dev/null; then node test/i18n_check.js; else echo "i18n: node not installed, translation check skipped"; fi

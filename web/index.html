@@ -210,7 +210,7 @@ form.settings input.num{width:6em}
   <label class="check"><input type="checkbox" id="s-organize"> Move pkgs into the ps4 folder</label>
   <label>Folders whose pkgs are moved (one per line, relative to each drive)
     <textarea id="s-paths" spellcheck="false"></textarea>
-    <span class="hint">/ is the root of the drive. Games are moved into the ps4 folder, so it cannot be used here.</span>
+    <span class="hint">/ is the root of the drive. The ps4 folder is always searched, so it does not need to be listed.</span>
   </label>
   <label>Folders to ignore (one per line, relative to each drive)
     <textarea id="s-ignore" spellcheck="false" placeholder="/Backup"></textarea>
@@ -237,14 +237,13 @@ form.settings input.num{width:6em}
   <label class="check" id="s-pinoff-row"><input type="checkbox" id="s-pinoff"> Remove the PIN</label>
   <fieldset><legend>Restore games to the original path</legend>
     <span class="hint">Moves the pkgs of a game (game, update and all its add-ons) back to where they came from,
-      with their original names, and takes the game out of the library. No pkg is deleted. The open game is closed first.</span>
+      with their original names. The game is added again from that folder on the next scan. No pkg is deleted. The open game is closed first.</span>
     <label><span id="s-rsize-label"></span>
       <input type="number" class="num" id="s-rsize" inputmode="numeric" pattern="[0-9]*" min="1" max="10">
     </label>
     <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
       <button type="button" class="danger" id="s-restore">Move all games back</button>
       <button type="button" id="s-pick">Restore selected games</button>
-      <button type="button" id="s-forget">Pick up moved-back pkgs again</button>
     </div>
   </fieldset>
   <div class="row"><button type="button" id="s-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>
@@ -277,7 +276,7 @@ form.settings input.num{width:6em}
   <button type="button" id="u-cancel">Cancel</button><button type="button" class="primary" id="u-go" disabled>Use this update</button>
 </div></dialog>
 <dialog id="dlcdlg"><h3>Add-ons of <span id="d-name"></span></h3>
-<div class="note">A game can use at most <span id="d-limit">29</span> add-ons. Changing them adds the game again.</div>
+<div class="note">A game can use at most <span id="d-limit">29</span> add-ons with content; unlock-only add-ons do not count. Changing them adds the game again.</div>
 <div class="pickwrap"><table class="picker">
   <thead><tr><th class="c"><input type="checkbox" id="d-all" title="Select all"></th><th>Add-on</th><th>Type</th></tr></thead>
   <tbody id="d-rows"></tbody>
@@ -326,7 +325,7 @@ es: {
 'Every folder of every drive is searched for pkgs, which are used where they are.': 'Se buscan pkgs en todas las carpetas de todas las unidades, y se usan donde están.',
 'Move pkgs into the ps4 folder': 'Mover los pkgs a la carpeta ps4',
 'Folders whose pkgs are moved (one per line, relative to each drive)': 'Carpetas cuyos pkgs se mueven (una por línea, relativas a cada unidad)',
-'/ is the root of the drive. Games are moved into the ps4 folder, so it cannot be used here.': '/ es la raíz de la unidad. Los juegos se mueven a la carpeta ps4, así que no se puede usar aquí.',
+'/ is the root of the drive. The ps4 folder is always searched, so it does not need to be listed.': '/ es la raíz de la unidad. La carpeta ps4 siempre se busca, así que no hace falta incluirla.',
 'Folders to ignore (one per line, relative to each drive)': 'Carpetas que ignorar (una por línea, relativas a cada unidad)',
 'Pkgs in these folders and their subfolders are never used.': 'Los pkgs de estas carpetas y sus subcarpetas nunca se usan.',
 'Seconds between scans': 'Segundos entre búsquedas',
@@ -337,7 +336,7 @@ es: {
 'Use updates and add-ons from other drives': 'Usar actualizaciones y complementos de otras unidades',
 'For a game on one drive with its update or add-ons on another. Keep both drives connected: without the other drive, the game is added again without them.': 'Para un juego en una unidad con su actualización o complementos en otra. Mantén ambas unidades conectadas: sin la otra unidad, el juego se vuelve a añadir sin ellos.',
 'Panel PIN': 'PIN del panel', 'Remove the PIN': 'Quitar el PIN', 'Pkgs moved back': 'Pkgs devueltos',
-'Move all games back': 'Devolver todos los juegos', 'Pick up moved-back pkgs again': 'Volver a usar los pkgs devueltos',
+'Move all games back': 'Devolver todos los juegos',
 'Cancel': 'Cancelar', 'Save': 'Guardar', 'Download the whole log': 'Descargar el registro completo', 'Close': 'Cerrar',
 'Paste this into a GitHub issue when something goes wrong. It holds no password and no network address.': 'Pega esto en una incidencia de GitHub cuando algo falle. No contiene contraseñas ni direcciones de red.',
 'Copy': 'Copiar',
@@ -390,7 +389,6 @@ es: {
 '4 to 8 digits. With a PIN, every browser must enter it before using the panel.': 'De 4 a 8 dígitos. Con PIN, cada navegador debe introducirlo antes de usar el panel.',
 'A PIN is set.': 'Hay un PIN configurado.', 'Anyone on your network can use the panel now.': 'Ahora cualquiera en tu red puede usar el panel.',
 'Could not read the settings: {e}': 'No se pudieron leer los ajustes: {e}',
-'Pick up the pkgs that were moved back again? They are moved into the ps4 folder and added on the next scan.': '¿Volver a usar los pkgs devueltos? Se mueven a la carpeta ps4 y se añaden en la próxima búsqueda.',
 'The PIN must be 4 to 8 digits': 'El PIN debe tener de 4 a 8 dígitos',
 'Close {name} before stopping PS4Mount.': 'Cierra {name} antes de detener PS4Mount.',
 'Stop PS4Mount? The games are unmounted and stay unavailable until it is loaded again.\n\nStop it before putting the console in rest mode.': '¿Detener PS4Mount? Los juegos se desmontan y no estarán disponibles hasta que se vuelva a cargar.\n\nDeténlo antes de poner la consola en reposo.',
@@ -407,12 +405,12 @@ es: {
 'removed from the library {size} at a time': 'quitados de la biblioteca en grupos de {size}',
 'No games selected': 'Ningún juego seleccionado',
 'No PS4Mount games on the connected drives': 'No hay juegos de PS4Mount en las unidades conectadas',
-'WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and PS4Mount stops picking these pkgs up. No pkg is deleted.\n\nContinue?': 'AVISO: esto devuelve los pkgs de TODOS los {n} juegos (juego, actualización y todos los complementos) a su sitio original, con sus nombres originales.\n\nEl juego abierto se cierra ahora, sin guardar. Todos los juegos de PS4Mount salen de la biblioteca en grupos de {size}, y PS4Mount deja de usar estos pkgs. No se borra ningún pkg.\n\n¿Continuar?',
-'Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch}. No pkg is deleted.': '¿Devolver los pkgs de {n} juego(s), cada uno con su actualización y todos sus complementos, a su sitio original?\n\nEl juego abierto se cierra ahora, sin guardar. Los juegos salen de la biblioteca{batch}. No se borra ningún pkg.',
+'WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and are added again from those folders on the next scan. No pkg is deleted.\n\nContinue?': 'AVISO: esto devuelve los pkgs de TODOS los {n} juegos (juego, actualización y todos los complementos) a su sitio original, con sus nombres originales.\n\nEl juego abierto se cierra ahora, sin guardar. Todos los juegos de PS4Mount salen de la biblioteca en grupos de {size}, y se vuelven a añadir desde esas carpetas en la próxima búsqueda. No se borra ningún pkg.\n\n¿Continuar?',
+'Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch} and are added again from those folders on the next scan. No pkg is deleted.': '¿Devolver los pkgs de {n} juego(s), cada uno con su actualización y todos sus complementos, a su sitio original?\n\nEl juego abierto se cierra ahora, sin guardar. Los juegos salen de la biblioteca{batch} y se vuelven a añadir desde esas carpetas en la próxima búsqueda. No se borra ningún pkg.',
 ', {size} at a time': ', en grupos de {size}',
-'Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game leaves the library and PS4Mount stops picking these pkgs up. No pkg is deleted.': '¿Devolver los pkgs de {tid} (juego, actualización y todos sus complementos) a su sitio original, con sus nombres originales?\n\nEl juego abierto se cierra primero. El juego sale de la biblioteca y PS4Mount deja de usar estos pkgs. No se borra ningún pkg.',
+'Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game is added again from that folder on the next scan. No pkg is deleted.': '¿Devolver los pkgs de {tid} (juego, actualización y todos sus complementos) a su sitio original, con sus nombres originales?\n\nEl juego abierto se cierra primero. El juego se vuelve a añadir desde esa carpeta en la próxima búsqueda. No se borra ningún pkg.',
 'Restore games to the original path': 'Devolver juegos a su ruta original',
-'Moves the pkgs of a game (game, update and all its add-ons) back to where they came from, with their original names, and takes the game out of the library. No pkg is deleted. The open game is closed first.': 'Devuelve los pkgs de un juego (juego, actualización y todos sus complementos) a su sitio original, con sus nombres originales, y saca el juego de la biblioteca. No se borra ningún pkg. El juego abierto se cierra primero.',
+'Moves the pkgs of a game (game, update and all its add-ons) back to where they came from, with their original names. The game is added again from that folder on the next scan. No pkg is deleted. The open game is closed first.': 'Devuelve los pkgs de un juego (juego, actualización y todos sus complementos) a su sitio original, con sus nombres originales. El juego se vuelve a añadir desde esa carpeta en la próxima búsqueda. No se borra ningún pkg. El juego abierto se cierra primero.',
 'Restore selected games': 'Devolver los juegos seleccionados',
 'Each selected game is moved back with its update and all its add-ons (DLC). The open game is closed first.': 'Cada juego seleccionado se devuelve con su actualización y todos sus complementos (DLC). El juego abierto se cierra primero.',
 'Moved back': 'Qué se devuelve',
@@ -440,14 +438,14 @@ es: {
 'Replace the {n} item(s) already waiting to move?': '¿Reemplazar los {n} elemento(s) que ya esperan para moverse?',
 '{open} is open. It will be closed without saving, then {name} starts.\n\nContinue?': '{open} está abierto. Se cerrará sin guardar y luego se iniciará {name}.\n\n¿Continuar?',
 'Updates': 'Actualizaciones', 'Add-ons': 'Complementos', 'With add-ons: {n}': 'Con complementos: {n}',
-'{n} of {m} add-ons on': '{n} de {m} complementos activados', 'limit reached': 'límite alcanzado',
+'{n} of {m} on, {nd} of {limit} with content': '{n} de {m} activados, {nd} de {limit} con contenido', 'limit reached': 'límite alcanzado',
 'Content': 'Contenido', 'Unlock': 'Desbloqueo', 'Installing add-ons': 'Instalando complementos',
 'Copy add-ons to internal storage': 'Copiar complementos al almacenamiento interno',
 'Updates of': 'Actualizaciones de',
 'One update is used at a time. Changing it adds the game again with the chosen update.': 'Se usa una actualización a la vez. Cambiarla vuelve a añadir el juego con la actualización elegida.',
 'Version': 'Versión', 'File': 'Archivo', 'Use this update': 'Usar esta actualización',
 'Add-ons of': 'Complementos de', 'A game can use at most': 'Un juego puede usar como máximo',
-'add-ons. Changing them adds the game again.': 'complementos. Cambiarlos vuelve a añadir el juego.',
+'add-ons with content; unlock-only add-ons do not count. Changing them adds the game again.': 'complementos con contenido; los de solo desbloqueo no cuentan. Cambiarlos vuelve a añadir el juego.',
 'Type': 'Tipo'
 },
 pt: {
@@ -463,7 +461,7 @@ pt: {
 'Every folder of every drive is searched for pkgs, which are used where they are.': 'Todas as pastas de todas as unidades são verificadas em busca de pkgs, que são usados onde estão.',
 'Move pkgs into the ps4 folder': 'Mover os pkgs para a pasta ps4',
 'Folders whose pkgs are moved (one per line, relative to each drive)': 'Pastas cujos pkgs são movidos (uma por linha, relativas a cada unidade)',
-'/ is the root of the drive. Games are moved into the ps4 folder, so it cannot be used here.': '/ é a raiz da unidade. Os jogos são movidos para a pasta ps4, então ela não pode ser usada aqui.',
+'/ is the root of the drive. The ps4 folder is always searched, so it does not need to be listed.': '/ é a raiz da unidade. A pasta ps4 sempre é verificada, então não precisa ser listada.',
 'Folders to ignore (one per line, relative to each drive)': 'Pastas a ignorar (uma por linha, relativas a cada unidade)',
 'Pkgs in these folders and their subfolders are never used.': 'Os pkgs dessas pastas e subpastas nunca são usados.',
 'Seconds between scans': 'Segundos entre verificações',
@@ -474,7 +472,7 @@ pt: {
 'Use updates and add-ons from other drives': 'Usar atualizações e complementos de outras unidades',
 'For a game on one drive with its update or add-ons on another. Keep both drives connected: without the other drive, the game is added again without them.': 'Para um jogo em uma unidade com a atualização ou os complementos em outra. Mantenha as duas unidades conectadas: sem a outra unidade, o jogo é adicionado de novo sem eles.',
 'Panel PIN': 'PIN do painel', 'Remove the PIN': 'Remover o PIN', 'Pkgs moved back': 'Pkgs devolvidos',
-'Move all games back': 'Devolver todos os jogos', 'Pick up moved-back pkgs again': 'Usar de novo os pkgs devolvidos',
+'Move all games back': 'Devolver todos os jogos',
 'Cancel': 'Cancelar', 'Save': 'Salvar', 'Download the whole log': 'Baixar o log completo', 'Close': 'Fechar',
 'Paste this into a GitHub issue when something goes wrong. It holds no password and no network address.': 'Cole isto em uma issue do GitHub quando algo der errado. Não contém senhas nem endereços de rede.',
 'Copy': 'Copiar',
@@ -527,7 +525,6 @@ pt: {
 '4 to 8 digits. With a PIN, every browser must enter it before using the panel.': 'De 4 a 8 dígitos. Com PIN, cada navegador precisa digitá-lo antes de usar o painel.',
 'A PIN is set.': 'Há um PIN definido.', 'Anyone on your network can use the panel now.': 'Agora qualquer pessoa na sua rede pode usar o painel.',
 'Could not read the settings: {e}': 'Não foi possível ler as configurações: {e}',
-'Pick up the pkgs that were moved back again? They are moved into the ps4 folder and added on the next scan.': 'Usar de novo os pkgs devolvidos? Eles são movidos para a pasta ps4 e adicionados na próxima verificação.',
 'The PIN must be 4 to 8 digits': 'O PIN deve ter de 4 a 8 dígitos',
 'Close {name} before stopping PS4Mount.': 'Feche {name} antes de parar o PS4Mount.',
 'Stop PS4Mount? The games are unmounted and stay unavailable until it is loaded again.\n\nStop it before putting the console in rest mode.': 'Parar o PS4Mount? Os jogos são desmontados e ficam indisponíveis até ele ser carregado de novo.\n\nPare-o antes de colocar o console em repouso.',
@@ -544,12 +541,12 @@ pt: {
 'removed from the library {size} at a time': 'removidos da biblioteca em grupos de {size}',
 'No games selected': 'Nenhum jogo selecionado',
 'No PS4Mount games on the connected drives': 'Não há jogos do PS4Mount nas unidades conectadas',
-'WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and PS4Mount stops picking these pkgs up. No pkg is deleted.\n\nContinue?': 'ATENÇÃO: isto devolve os pkgs de TODOS os {n} jogos (jogo, atualização e todos os complementos) ao lugar original, com os nomes originais.\n\nO jogo aberto é fechado agora, sem salvar. Todos os jogos do PS4Mount saem da biblioteca em grupos de {size}, e o PS4Mount deixa de usar esses pkgs. Nenhum pkg é apagado.\n\nContinuar?',
-'Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch}. No pkg is deleted.': 'Devolver os pkgs de {n} jogo(s), cada um com sua atualização e todos os seus complementos, ao lugar original?\n\nO jogo aberto é fechado agora, sem salvar. Os jogos saem da biblioteca{batch}. Nenhum pkg é apagado.',
+'WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and are added again from those folders on the next scan. No pkg is deleted.\n\nContinue?': 'ATENÇÃO: isto devolve os pkgs de TODOS os {n} jogos (jogo, atualização e todos os complementos) ao lugar original, com os nomes originais.\n\nO jogo aberto é fechado agora, sem salvar. Todos os jogos do PS4Mount saem da biblioteca em grupos de {size}, e são adicionados de novo a partir dessas pastas na próxima verificação. Nenhum pkg é apagado.\n\nContinuar?',
+'Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch} and are added again from those folders on the next scan. No pkg is deleted.': 'Devolver os pkgs de {n} jogo(s), cada um com sua atualização e todos os seus complementos, ao lugar original?\n\nO jogo aberto é fechado agora, sem salvar. Os jogos saem da biblioteca{batch} e são adicionados de novo a partir dessas pastas na próxima verificação. Nenhum pkg é apagado.',
 ', {size} at a time': ', em grupos de {size}',
-'Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game leaves the library and PS4Mount stops picking these pkgs up. No pkg is deleted.': 'Devolver os pkgs de {tid} (jogo, atualização e todos os seus complementos) ao lugar original, com os nomes originais?\n\nO jogo aberto é fechado primeiro. O jogo sai da biblioteca e o PS4Mount deixa de usar esses pkgs. Nenhum pkg é apagado.',
+'Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game is added again from that folder on the next scan. No pkg is deleted.': 'Devolver os pkgs de {tid} (jogo, atualização e todos os seus complementos) ao lugar original, com os nomes originais?\n\nO jogo aberto é fechado primeiro. O jogo é adicionado de novo a partir dessa pasta na próxima verificação. Nenhum pkg é apagado.',
 'Restore games to the original path': 'Devolver jogos ao caminho original',
-'Moves the pkgs of a game (game, update and all its add-ons) back to where they came from, with their original names, and takes the game out of the library. No pkg is deleted. The open game is closed first.': 'Devolve os pkgs de um jogo (jogo, atualização e todos os seus complementos) ao lugar original, com os nomes originais, e tira o jogo da biblioteca. Nenhum pkg é apagado. O jogo aberto é fechado primeiro.',
+'Moves the pkgs of a game (game, update and all its add-ons) back to where they came from, with their original names. The game is added again from that folder on the next scan. No pkg is deleted. The open game is closed first.': 'Devolve os pkgs de um jogo (jogo, atualização e todos os seus complementos) ao lugar original, com os nomes originais. O jogo é adicionado de novo a partir dessa pasta na próxima verificação. Nenhum pkg é apagado. O jogo aberto é fechado primeiro.',
 'Restore selected games': 'Devolver os jogos selecionados',
 'Each selected game is moved back with its update and all its add-ons (DLC). The open game is closed first.': 'Cada jogo selecionado é devolvido com sua atualização e todos os seus complementos (DLC). O jogo aberto é fechado primeiro.',
 'Moved back': 'O que é devolvido',
@@ -577,14 +574,14 @@ pt: {
 'Replace the {n} item(s) already waiting to move?': 'Substituir o(s) {n} item(ns) que já esperam para ser movido(s)?',
 '{open} is open. It will be closed without saving, then {name} starts.\n\nContinue?': '{open} está aberto. Ele será fechado sem salvar e então {name} será iniciado.\n\nContinuar?',
 'Updates': 'Atualizações', 'Add-ons': 'Complementos', 'With add-ons: {n}': 'Com complementos: {n}',
-'{n} of {m} add-ons on': '{n} de {m} complementos ativados', 'limit reached': 'limite atingido',
+'{n} of {m} on, {nd} of {limit} with content': '{n} de {m} ativados, {nd} de {limit} com conteúdo', 'limit reached': 'limite atingido',
 'Content': 'Conteúdo', 'Unlock': 'Desbloqueio', 'Installing add-ons': 'Instalando complementos',
 'Copy add-ons to internal storage': 'Copiar complementos para o armazenamento interno',
 'Updates of': 'Atualizações de',
 'One update is used at a time. Changing it adds the game again with the chosen update.': 'Apenas uma atualização é usada por vez. Alterá-la adiciona o jogo de novo com a atualização escolhida.',
 'Version': 'Versão', 'File': 'Arquivo', 'Use this update': 'Usar esta atualização',
 'Add-ons of': 'Complementos de', 'A game can use at most': 'Um jogo pode usar no máximo',
-'add-ons. Changing them adds the game again.': 'complementos. Alterá-los adiciona o jogo de novo.',
+'add-ons with content; unlock-only add-ons do not count. Changing them adds the game again.': 'complementos com conteúdo; os de apenas desbloqueio não contam. Alterá-los adiciona o jogo de novo.',
 'Type': 'Tipo'
 },
 fr: {
@@ -600,7 +597,7 @@ fr: {
 'Every folder of every drive is searched for pkgs, which are used where they are.': 'Tous les dossiers de tous les disques sont parcourus à la recherche de pkgs, utilisés là où ils sont.',
 'Move pkgs into the ps4 folder': 'Déplacer les pkgs dans le dossier ps4',
 'Folders whose pkgs are moved (one per line, relative to each drive)': 'Dossiers dont les pkgs sont déplacés (un par ligne, relatif à chaque disque)',
-'/ is the root of the drive. Games are moved into the ps4 folder, so it cannot be used here.': '/ est la racine du disque. Les jeux sont déplacés dans le dossier ps4, il ne peut donc pas être utilisé ici.',
+'/ is the root of the drive. The ps4 folder is always searched, so it does not need to be listed.': '/ est la racine du disque. Le dossier ps4 est toujours parcouru, il n’est donc pas nécessaire de l’indiquer.',
 'Folders to ignore (one per line, relative to each drive)': 'Dossiers à ignorer (un par ligne, relatif à chaque disque)',
 'Pkgs in these folders and their subfolders are never used.': 'Les pkgs de ces dossiers et de leurs sous-dossiers ne sont jamais utilisés.',
 'Seconds between scans': 'Secondes entre deux recherches',
@@ -611,7 +608,7 @@ fr: {
 'Use updates and add-ons from other drives': 'Utiliser les mises à jour et extensions d’autres disques',
 'For a game on one drive with its update or add-ons on another. Keep both drives connected: without the other drive, the game is added again without them.': 'Pour un jeu sur un disque avec sa mise à jour ou ses extensions sur un autre. Gardez les deux disques branchés : sans l’autre disque, le jeu est ajouté à nouveau sans elles.',
 'Panel PIN': 'PIN du panneau', 'Remove the PIN': 'Supprimer le PIN', 'Pkgs moved back': 'Pkgs remis en place',
-'Move all games back': 'Remettre tous les jeux en place', 'Pick up moved-back pkgs again': 'Reprendre les pkgs remis en place',
+'Move all games back': 'Remettre tous les jeux en place',
 'Cancel': 'Annuler', 'Save': 'Enregistrer', 'Download the whole log': 'Télécharger tout le journal', 'Close': 'Fermer',
 'Paste this into a GitHub issue when something goes wrong. It holds no password and no network address.': 'Collez ceci dans un ticket GitHub en cas de problème. Il ne contient ni mot de passe ni adresse réseau.',
 'Copy': 'Copier',
@@ -664,7 +661,6 @@ fr: {
 '4 to 8 digits. With a PIN, every browser must enter it before using the panel.': '4 à 8 chiffres. Avec un PIN, chaque navigateur doit le saisir avant d’utiliser le panneau.',
 'A PIN is set.': 'Un PIN est défini.', 'Anyone on your network can use the panel now.': 'Pour l’instant, n’importe qui sur votre réseau peut utiliser le panneau.',
 'Could not read the settings: {e}': 'Impossible de lire les réglages : {e}',
-'Pick up the pkgs that were moved back again? They are moved into the ps4 folder and added on the next scan.': 'Reprendre les pkgs remis en place ? Ils sont déplacés dans le dossier ps4 et ajoutés à la prochaine recherche.',
 'The PIN must be 4 to 8 digits': 'Le PIN doit comporter 4 à 8 chiffres',
 'Close {name} before stopping PS4Mount.': 'Fermez {name} avant d’arrêter PS4Mount.',
 'Stop PS4Mount? The games are unmounted and stay unavailable until it is loaded again.\n\nStop it before putting the console in rest mode.': 'Arrêter PS4Mount ? Les jeux sont démontés et restent indisponibles jusqu’à ce qu’il soit rechargé.\n\nArrêtez-le avant de mettre la console en mode repos.',
@@ -681,12 +677,12 @@ fr: {
 'removed from the library {size} at a time': 'retirés de la bibliothèque par groupes de {size}',
 'No games selected': 'Aucun jeu sélectionné',
 'No PS4Mount games on the connected drives': 'Aucun jeu PS4Mount sur les disques connectés',
-'WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and PS4Mount stops picking these pkgs up. No pkg is deleted.\n\nContinue?': 'ATTENTION : ceci remet les pkgs des {n} jeux (jeu, mise à jour et toutes les extensions) à leur emplacement d\'origine, avec leurs noms d\'origine.\n\nLe jeu ouvert est fermé maintenant, sans sauvegarder. Tous les jeux PS4Mount quittent la bibliothèque par groupes de {size}, et PS4Mount cesse d\'utiliser ces pkgs. Aucun pkg n\'est supprimé.\n\nContinuer ?',
-'Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch}. No pkg is deleted.': 'Remettre les pkgs de {n} jeu(x), chacun avec sa mise à jour et toutes ses extensions, à leur emplacement d\'origine ?\n\nLe jeu ouvert est fermé maintenant, sans sauvegarder. Les jeux quittent la bibliothèque{batch}. Aucun pkg n\'est supprimé.',
+'WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and are added again from those folders on the next scan. No pkg is deleted.\n\nContinue?': 'ATTENTION : ceci remet les pkgs des {n} jeux (jeu, mise à jour et toutes les extensions) à leur emplacement d\'origine, avec leurs noms d\'origine.\n\nLe jeu ouvert est fermé maintenant, sans sauvegarder. Tous les jeux PS4Mount quittent la bibliothèque par groupes de {size}, et sont ajoutés à nouveau depuis ces dossiers à la prochaine recherche. Aucun pkg n\'est supprimé.\n\nContinuer ?',
+'Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch} and are added again from those folders on the next scan. No pkg is deleted.': 'Remettre les pkgs de {n} jeu(x), chacun avec sa mise à jour et toutes ses extensions, à leur emplacement d\'origine ?\n\nLe jeu ouvert est fermé maintenant, sans sauvegarder. Les jeux quittent la bibliothèque{batch} et sont ajoutés à nouveau depuis ces dossiers à la prochaine recherche. Aucun pkg n\'est supprimé.',
 ', {size} at a time': ', par groupes de {size}',
-'Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game leaves the library and PS4Mount stops picking these pkgs up. No pkg is deleted.': 'Remettre les pkgs de {tid} (jeu, mise à jour et toutes ses extensions) à leur emplacement d\'origine, avec leurs noms d\'origine ?\n\nLe jeu ouvert est fermé d\'abord. Le jeu quitte la bibliothèque et PS4Mount cesse d\'utiliser ces pkgs. Aucun pkg n\'est supprimé.',
+'Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game is added again from that folder on the next scan. No pkg is deleted.': 'Remettre les pkgs de {tid} (jeu, mise à jour et toutes ses extensions) à leur emplacement d\'origine, avec leurs noms d\'origine ?\n\nLe jeu ouvert est fermé d\'abord. Le jeu est ajouté à nouveau depuis ce dossier à la prochaine recherche. Aucun pkg n\'est supprimé.',
 'Restore games to the original path': 'Remettre les jeux à leur emplacement d\'origine',
-'Moves the pkgs of a game (game, update and all its add-ons) back to where they came from, with their original names, and takes the game out of the library. No pkg is deleted. The open game is closed first.': 'Remet les pkgs d\'un jeu (jeu, mise à jour et toutes ses extensions) à leur emplacement d\'origine, avec leurs noms d\'origine, et retire le jeu de la bibliothèque. Aucun pkg n\'est supprimé. Le jeu ouvert est fermé d\'abord.',
+'Moves the pkgs of a game (game, update and all its add-ons) back to where they came from, with their original names. The game is added again from that folder on the next scan. No pkg is deleted. The open game is closed first.': 'Remet les pkgs d\'un jeu (jeu, mise à jour et toutes ses extensions) à leur emplacement d\'origine, avec leurs noms d\'origine. Le jeu est ajouté à nouveau depuis ce dossier à la prochaine recherche. Aucun pkg n\'est supprimé. Le jeu ouvert est fermé d\'abord.',
 'Restore selected games': 'Remettre les jeux sélectionnés',
 'Each selected game is moved back with its update and all its add-ons (DLC). The open game is closed first.': 'Chaque jeu sélectionné est remis avec sa mise à jour et toutes ses extensions (DLC). Le jeu ouvert est fermé d\'abord.',
 'Moved back': 'Ce qui est remis',
@@ -714,14 +710,14 @@ fr: {
 'Replace the {n} item(s) already waiting to move?': 'Remplacer le(s) {n} élément(s) déjà en attente de déplacement ?',
 '{open} is open. It will be closed without saving, then {name} starts.\n\nContinue?': '{open} est ouvert. Il sera fermé sans enregistrer, puis {name} démarrera.\n\nContinuer ?',
 'Updates': 'Mises à jour', 'Add-ons': 'Extensions', 'With add-ons: {n}': 'Avec extensions : {n}',
-'{n} of {m} add-ons on': '{n} sur {m} extensions activées', 'limit reached': 'limite atteinte',
+'{n} of {m} on, {nd} of {limit} with content': '{n} sur {m} activées, {nd} sur {limit} avec contenu', 'limit reached': 'limite atteinte',
 'Content': 'Contenu', 'Unlock': 'Déverrouillage', 'Installing add-ons': 'Installation des extensions',
 'Copy add-ons to internal storage': 'Copier les extensions vers le stockage interne',
 'Updates of': 'Mises à jour de',
 'One update is used at a time. Changing it adds the game again with the chosen update.': 'Une seule mise à jour est utilisée à la fois. La changer ajoute le jeu à nouveau avec la mise à jour choisie.',
 'Version': 'Version', 'File': 'Fichier', 'Use this update': 'Utiliser cette mise à jour',
 'Add-ons of': 'Extensions de', 'A game can use at most': 'Un jeu peut utiliser au maximum',
-'add-ons. Changing them adds the game again.': 'extensions. Les changer ajoute le jeu à nouveau.',
+'add-ons with content; unlock-only add-ons do not count. Changing them adds the game again.': 'extensions avec contenu ; celles de simple déverrouillage ne comptent pas. Les changer ajoute le jeu à nouveau.',
 'Type': 'Type'
 }
 };
@@ -1095,7 +1091,7 @@ $('grid').addEventListener('click', function (e) {
   if (a === 'dlcs') return openDlcs(tid);
   if (a === 'unmount' && !confirm(t('Remove {tid} from the library? The pkg stays on the USB drive.', {tid: tid}))) return;
   if (a === 'exclude' && !confirm(t('Never add {tid}? It leaves the library and is skipped by every scan until you click Allow. The pkgs stay on the drive.', {tid: tid}))) return;
-  if (a === 'restore' && !confirm(t('Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game leaves the library and PS4Mount stops picking these pkgs up. No pkg is deleted.', {tid: tid}))) return;
+  if (a === 'restore' && !confirm(t('Move the pkgs of {tid} (game, update and all its add-ons) back to where they came from, with their original names?\n\nThe open game is closed first. The game is added again from that folder on the next scan. No pkg is deleted.', {tid: tid}))) return;
   busy[tid] = 1; render();
   api('/api/' + a + '?title_id=' + tid, 'POST').then(function (j) { toast(j.message); })
     .catch(function (err) { toast(t('Error: {e}', {e: err.message}), true); })
@@ -1777,12 +1773,18 @@ $('u-go').onclick = function () {
     .catch(function (err) { toast(t('Error: {e}', {e: err.message}), true); });
 };
 function dlcBoxes() { return $('d-rows').getElementsByTagName('input'); }
+/* Only add-ons with content count for the limit: unlock-only ones are never mounted. */
+function hasData(box) { return box.getAttribute('data-d') === '1'; }
 function dlcUpdate() {
-  var boxes = dlcBoxes(), n = 0, limit = cur.dlc_limit;
-  for (var i = 0; i < boxes.length; i++) n += boxes[i].checked ? 1 : 0;
-  for (i = 0; i < boxes.length; i++) boxes[i].disabled = !boxes[i].checked && n >= limit;
-  $('d-all').checked = n > 0 && n === Math.min(boxes.length, limit);
-  $('d-info').textContent = t('{n} of {m} add-ons on', {n: n, m: boxes.length}) + (n >= limit ? ' (' + t('limit reached') + ')' : '');
+  var boxes = dlcBoxes(), n = 0, nd = 0, data = 0, limit = cur.dlc_limit;
+  for (var i = 0; i < boxes.length; i++) {
+    n += boxes[i].checked ? 1 : 0;
+    nd += boxes[i].checked && hasData(boxes[i]) ? 1 : 0;
+    data += hasData(boxes[i]) ? 1 : 0;
+  }
+  for (i = 0; i < boxes.length; i++) boxes[i].disabled = hasData(boxes[i]) && !boxes[i].checked && nd >= limit;
+  $('d-all').checked = n > 0 && n === boxes.length - data + Math.min(data, limit);
+  $('d-info').textContent = t('{n} of {m} on, {nd} of {limit} with content', {n: n, m: boxes.length, nd: nd, limit: limit}) + (nd >= limit ? ' (' + t('limit reached') + ')' : '');
 }
 function openDlcs(tid) {
   api('/api/game?title_id=' + tid).then(function (g) {
@@ -1791,7 +1793,7 @@ function openDlcs(tid) {
     $('d-limit').textContent = g.dlc_limit;
     var rows = '';
     g.dlcs.forEach(function (d) {
-      rows += '<tr><td class="c"><input type="checkbox" value="' + esc(d.content_id) + '"' + (d.on ? ' checked' : '') + '></td>' +
+      rows += '<tr><td class="c"><input type="checkbox" value="' + esc(d.content_id) + '"' + (d.data ? ' data-d="1"' : '') + (d.on ? ' checked' : '') + '></td>' +
         '<td>' + esc(d.name) + '<div class="meta">' + esc(d.content_id) + '</div></td>' +
         '<td>' + (d.data ? t('Content') : t('Unlock')) + copyText(d) + '</td></tr>';
     });
@@ -1802,8 +1804,11 @@ function openDlcs(tid) {
 }
 $('d-rows').onchange = dlcUpdate;
 $('d-all').onchange = function () {
-  var boxes = dlcBoxes(), on = this.checked;
-  for (var i = 0; i < boxes.length; i++) boxes[i].checked = on && i < cur.dlc_limit;
+  var boxes = dlcBoxes(), on = this.checked, nd = 0;
+  for (var i = 0; i < boxes.length; i++) {
+    boxes[i].checked = on && (!hasData(boxes[i]) || nd < cur.dlc_limit);
+    nd += boxes[i].checked && hasData(boxes[i]) ? 1 : 0;
+  }
   dlcUpdate();
 };
 $('d-cancel').onclick = function () { $('dlcdlg').close(); };
@@ -1927,7 +1932,7 @@ onlyDigits($('s-rsize'), function () { return maxRestore; });
 $('s-restore').onclick = function () {
   var size = restoreSize();
   if (!size) return;
-  if (!confirm(t('WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and PS4Mount stops picking these pkgs up. No pkg is deleted.\n\nContinue?',
+  if (!confirm(t('WARNING: this moves the pkgs of ALL {n} games (game, update and all add-ons) back to where they came from, with their original names.\n\nThe open game is closed now, without saving. All PS4Mount games leave the library, {size} at a time, and are added again from those folders on the next scan. No pkg is deleted.\n\nContinue?',
       {n: games.length, size: size}))) return;
   startRestore(size);
 };
@@ -1964,14 +1969,9 @@ $('p-go').onclick = function () {
   if (!size) return;
   for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) tids.push(boxes[i].value);
   if (!tids.length) return;
-  if (!confirm(t('Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch}. No pkg is deleted.',
+  if (!confirm(t('Move the pkgs of {n} game(s), each with its update and all its add-ons, back to where they came from?\n\nThe open game is closed now, without saving. The games leave the library{batch} and are added again from those folders on the next scan. No pkg is deleted.',
       {n: tids.length, batch: tids.length > size ? t(', {size} at a time', {size: size}) : ''}))) return;
   startRestore(size, 'title_ids=' + tids.join(','));
-};
-$('s-forget').onclick = function () {
-  if (!confirm(t('Pick up the pkgs that were moved back again? They are moved into the ps4 folder and added on the next scan.'))) return;
-  api('/api/restored/forget', 'POST').then(function (j) { toast(j.message); })
-    .catch(function (err) { toast(t('Error: {e}', {e: err.message}), true); });
 };
 $('setform').onsubmit = function (e) {
   e.preventDefault();
